@@ -56,6 +56,10 @@ const SERVICES: &[(&str, &[&str])] = &[
         "REFERENCE_DATA",
         &["../proto/zerpto/referencedata/v1/regions.proto"],
     ),
+    (
+        "RELAY",
+        &["../proto/zerpto/relay/v1/payment_gateway.proto"],
+    ),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

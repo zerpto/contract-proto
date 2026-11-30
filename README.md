@@ -25,6 +25,7 @@ proto/zerpto/
   partner/v1/customers.proto         customer lookups, owned by partner
   partner/v1/vendors.proto           vendor lookups, owned by partner
   referencedata/v1/regions.proto     region tree and address checks, owned by reference-data
+  relay/v1/payment_gateway.proto     payment pages and refunds, owned by relay
 crate/                               the zerpto-proto crate (build.rs + src/lib.rs)
 buf.yaml                             lint and breaking-change rules
 ```
@@ -41,6 +42,7 @@ Each service owns `proto/zerpto/<service>/v1/`. The package is `zerpto.<service>
 | `zerpto.order.v1` | `order` | order (not served yet) | fulfillment |
 | `zerpto.partner.v1` | `partner` | partner (not served yet) | order, fulfillment |
 | `zerpto.referencedata.v1` | `reference-data` | reference-data | IAM; warehouses and partners later |
+| `zerpto.relay.v1` | `relay` | relay | billing |
 
 `zerpto.common.v1` has no feature: it is always compiled.
 

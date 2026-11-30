@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+// OWNED BY THE RELAY SERVICE. Relay is the only service that talks to external
+// parties, payment providers included. Other services (billing first) ask it to
+// take or return money and never call a provider themselves. Nothing here is
+// specific to one provider.
+//
+// Conventions for this package:
+//   - Ids are plain UUIDs (lowercase 8-4-4-4-12). The `ten-`, `spy-` and other
+//     prefixes exist only on HTTP and never appear here. The `gateway_..._id`
+//     fields are the provider's own ids: opaque strings the caller stores and
+//     sends back unchanged.
+//   - Money is a decimal string with two decimals beside an ISO 4217 currency
+//     code.
+//
+// Idempotency, for every rpc that moves money:
+//   - The key is (`requesting_service`, `reference`), counted separately for
+//     each rpc. `tenant_id` is not part of the key. Relay stores the key, the
+//     request and the result for good, and stores the key and request before it
+//     calls the provider.
+//   - Repeating a request that succeeded returns the first response and calls
+//     the provider for nothing new, however things have moved since. Repeating
+//     one the provider refused returns FAILED_PRECONDITION again.
+//   - Repeating a request whose outcome is unknown resolves that same attempt.
+//     It never makes a second charge or refund, also under concurrent calls.
+//   - A request that reuses a key with any field different changes nothing and
+//     fails with ALREADY_EXISTS. `amount` is compared as a number; every other
+//     field exactly, and an absent optional field differs from a present one.
+//     So a caller stores what it sends before calling, to repeat it unchanged.
+//
+// gRPC status codes of those rpcs:
+//   - INVALID_ARGUMENT: the request breaks a rule written on its fields, or the
+//     provider cannot take such a request (for example the currency or the
+//     amount). A caller bug: nothing was charged or refunded and the key is not
+//     taken. Do not repeat it unchanged.
+//   - ALREADY_EXISTS: the key was used with different data. See above.
+//   - FAILED_PRECONDITION: the provider refused. Final for this key: nothing was
+//     charged or refunded. A new attempt needs a new `reference`.
+//   - UNAVAILABLE, DEADLINE_EXCEEDED: the provider or relay could not be reached
+//     or did not answer in time, or the same key is still being worked on. The
+//     outcome is unknown. Repeat the same request, with backoff.
+//   - INTERNAL and any other code: treat the outcome as unknown, like
+//     UNAVAILABLE.
+// A caller must never read an unknown outcome as a refusal, for example by
+// returning money to a balance or by trying again with a new `reference`.
+//
+// How a payment or refund ends is published later as a NATS event, not answered
+// here: `zerpto.relay.payment-page.updated` and `zerpto.relay.refund.updated`.
+// Events are JSON, so their payloads are not defined in this repository; they
+// belong to the relay service's documentation.
+package zerpto.relay.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Takes payments on a hosted page and sends money back, through the payment
+// provider relay is set up with.
+service PaymentGatewayService {
+  // Opens a hosted page where a person picks how to pay a fixed amount. Safe to
+  // retry: see the idempotency and status code rules at the top of this file.
+  // Success means the page exists, not that anything was paid.
+  rpc CreatePaymentPage(CreatePaymentPageRequest) returns (CreatePaymentPageResponse);
+
+  // Sends part or all of a paid payment back to the payer. Safe to retry: see
+  // the idempotency and status code rules at the top of this file.
+  rpc CreateRefund(CreateRefundRequest) returns (CreateRefundResponse);
+}
+
+// One payment to collect.
+message CreatePaymentPageRequest {
+  // Plain UUID of the tenant the payment is for.
+  string tenant_id = 1;
+  // Name of the calling service as in its event subjects, for example
+  // "billing": lowercase letters, digits and `-`. Events about this page carry
+  // it, so that service picks them up.
+  string requesting_service = 2;
+  // Plain UUID the caller chooses for this payment attempt, normally the id of
+  // its own record of it (billing: the payment's id, without `spy-`). Repeated
+  // on a retry, never reused for another attempt. Events about the page carry
+  // it.
+  string reference = 3;
+  // What to collect, a decimal string with two decimals, for example
+  // "280000.00", greater than zero. A fraction the currency or the provider
+  // cannot take is INVALID_ARGUMENT, never rounded.
+  string amount = 4;
+  // ISO 4217 code of `amount`, for example "IDR".
+  string currency = 5;
+  // What the payer is paying for, shown on the page. Not empty.
+  string description = 6;
+  // The payer's email address. Absent when the caller does not know it.
+  optional string payer_email = 7;
+  // Absolute URL the payer is sent to after paying. Reaching it proves nothing:
+  // only the event says the payment arrived.
+  string success_url = 8;
+  // Absolute URL the payer is sent to after giving up or failing to pay.
+  string cancel_url = 9;
+  // How long the page takes payments, in seconds from its creation, greater
+  // than zero. A lifetime the provider cannot offer is INVALID_ARGUMENT.
+  int64 lifetime_seconds = 10;
+}
+
+// The page that was opened, by this call or by an earlier identical one.
+message CreatePaymentPageResponse {
+  // The provider's id of the payment. Keep it: `CreateRefund` needs it.
+  string gateway_payment_id = 1;
+  // Absolute URL of the hosted page to send the payer to.
+  string payment_url = 2;
+  // When the page stops taking payments. In the past when an old request is
+  // repeated.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+// One amount to send back.
+message CreateRefundRequest {
+  // Plain UUID of the tenant the payment was for.
+  string tenant_id = 1;
+  // Name of the calling service as in its event subjects, for example
+  // "billing": lowercase letters, digits and `-`. Events about this refund carry
+  // it, so that service picks them up.
+  string requesting_service = 2;
+  // Plain UUID the caller chooses for this one refund. A caller that pays one
+  // amount back over several payments gives each part its own UUID. Repeated on
+  // a retry, never reused for another refund. Events about the refund carry it.
+  string reference = 3;
+  // The provider's id of the paid payment, as `CreatePaymentPage` returned it.
+  // A payment relay does not know (taken before relay did) is passed to the
+  // provider. One relay knows as another tenant's or another service's is
+  // INVALID_ARGUMENT.
+  string gateway_payment_id = 4;
+  // What to send back, a decimal string with two decimals, greater than zero.
+  // The provider refuses more than is left of the payment. A fraction the
+  // currency or the provider cannot take is INVALID_ARGUMENT, never rounded.
+  string amount = 5;
+  // ISO 4217 code of `amount`, the currency of the payment.
+  string currency = 6;
+  // Why the money goes back.
+  RefundReason reason = 7;
+}
+
+// A refund the provider accepted, by this call or by an earlier identical one.
+message CreateRefundResponse {
+  // The provider's id of the refund. Absent when the provider gives none.
+  optional string gateway_refund_id = 1;
+  // How far the refund had got when it was first accepted. A repeated request
+  // answers the same even if the refund has ended since; the event tells.
+  RefundStatus status = 2;
+}
+
+// Why money goes back to the payer.
+enum RefundReason {
+  // Not a valid reason; a request with it is INVALID_ARGUMENT.
+  REFUND_REASON_UNSPECIFIED = 0;
+  // The payer asked for the money back.
+  REFUND_REASON_REQUESTED_BY_CUSTOMER = 1;
+  // The payer paid more than once for the same thing.
+  REFUND_REASON_DUPLICATE = 2;
+  // The payment was fraudulent.
+  REFUND_REASON_FRAUDULENT = 3;
+  // None of the others.
+  REFUND_REASON_OTHER = 4;
+}
+
+// How far an accepted refund has got. A refund the provider refuses outright has
+// no status: the call fails with FAILED_PRECONDITION.
+enum RefundStatus {
+  // Never sent on purpose. Treat the outcome as unknown.
+  REFUND_STATUS_UNSPECIFIED = 0;
+  // Accepted but not finished. `zerpto.relay.refund.updated` reports whether it
+  // succeeded or failed.
+  REFUND_STATUS_PENDING = 1;
+  // The money has been sent back. The event may still follow and says the same.
+  REFUND_STATUS_SUCCEEDED = 2;
+}

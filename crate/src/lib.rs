@@ -78,3 +78,12 @@ pub mod referencedata {
         tonic::include_proto!("zerpto.referencedata.v1");
     }
 }
+
+/// Payment pages and refunds through the payment provider, owned by the relay
+/// service (`zerpto.relay.v1`).
+#[cfg(feature = "relay")]
+pub mod relay {
+    pub mod v1 {
+        tonic::include_proto!("zerpto.relay.v1");
+    }
+}

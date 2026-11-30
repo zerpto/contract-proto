@@ -44,7 +44,7 @@ jobs:
         run: cargo build --no-default-features
       - name: Build each feature alone
         run: |
-          for f in accounting billing health iam inventory order partner reference-data; do
+          for f in accounting billing health iam inventory order partner reference-data relay; do
             echo "::group::feature $f"
             cargo build --no-default-features --features "$f"
             echo "::endgroup::"

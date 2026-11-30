@@ -1,6 +1,6 @@
 [package]
 name = "zerpto-proto"
-version = "0.5.0"
+version = "0.1.1"
 edition = "2021"
 publish = false
 description = "Generated gRPC code for the Zerpto service-to-service contracts (client and server)."
@@ -24,8 +24,10 @@ order = []
 partner = []
 # `zerpto.referencedata.v1`
 reference-data = []
+# `zerpto.relay.v1`
+relay = []
 # Every service.
-all = ["accounting", "billing", "health", "iam", "inventory", "order", "partner", "reference-data"]
+all = ["accounting", "billing", "health", "iam", "inventory", "order", "partner", "reference-data", "relay"]
 
 [dependencies]
 # Same versions as zerpto-core.

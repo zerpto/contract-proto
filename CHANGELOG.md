@@ -1,6 +1,18 @@
 # Changelog
 
+## v0.1.1
+
+Additive; no service has to change. Billing is the client of the new package and relay serves it.
+
+- `zerpto.relay.v1`, new feature `relay` (also in `all`). Owned by the relay service.
+  - `PaymentGatewayService.CreatePaymentPage` (`payment_gateway.proto`). Opens a hosted payment page.
+  - `PaymentGatewayService.CreateRefund`. Sends part or all of a payment back.
+  - Both are idempotent on the requesting service and its reference. The status codes are written in the proto.
+- The outcomes are the NATS events `zerpto.relay.payment-page.updated` and `zerpto.relay.refund.updated`. They are
+  JSON, so they are not defined here.
+
 ## v0.1.0
+
 
 First release. `health` and `authorization` moved here from `zerpto-core`. `health` is unchanged on the wire. The
 identity package was renamed to `iam`, so its gRPC path changes (see below).
