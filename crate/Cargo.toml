@@ -1,6 +1,6 @@
 [package]
 name = "zerpto-proto"
-version = "0.3.0"
+version = "0.1.2"
 edition = "2021"
 publish = false
 description = "Generated gRPC code for the Zerpto service-to-service contracts (client and server)."

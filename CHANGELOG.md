@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.0
+## v0.1.2
 
 Additive; no service has to change. Partner serves the new rpcs, invoicing serves the new package.
 
@@ -13,7 +13,7 @@ Additive; no service has to change. Partner serves the new rpcs, invoicing serve
   - `Vendors.BatchGetVendors`, and `Vendor.status` (field 11).
   - Batches take at most 100 ids; unknown ids come back in `not_found_ids`.
 
-## v0.2.0
+## v0.1.1
 
 Additive; no service has to change. Billing is the client of the new package and relay serves it.
 
