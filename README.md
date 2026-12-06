@@ -20,6 +20,7 @@ proto/zerpto/
   inventory/v1/stock.proto           quantity on hand, owned by inventory
   inventory/v1/stock_postings.proto  stock movements of other services' documents, owned by inventory
   inventory/v1/warehouses.proto      warehouse lookups, owned by inventory
+  invoicing/v1/open_documents.proto  open invoice and bill counts, owned by invoicing
   order/v1/purchase_orders.proto     purchase order reads, owned by order
   order/v1/sales_orders.proto        sales order reads, owned by order
   partner/v1/customers.proto         customer lookups, owned by partner
@@ -39,14 +40,15 @@ Each service owns `proto/zerpto/<service>/v1/`. The package is `zerpto.<service>
 | `zerpto.health.v1` | `health` | every service | any |
 | `zerpto.iam.v1` | `iam` | IAM | every service |
 | `zerpto.inventory.v1` | `inventory` | inventory (not served yet) | order, fulfillment |
+| `zerpto.invoicing.v1` | `invoicing` | invoicing (not served yet) | partner |
 | `zerpto.order.v1` | `order` | order (not served yet) | fulfillment |
-| `zerpto.partner.v1` | `partner` | partner (not served yet) | order, fulfillment |
+| `zerpto.partner.v1` | `partner` | partner (not served yet) | order, fulfillment, invoicing, payment, quotation, accounting |
 | `zerpto.referencedata.v1` | `reference-data` | reference-data | IAM; warehouses and partners later |
 | `zerpto.relay.v1` | `relay` | relay | billing |
 
 `zerpto.common.v1` has no feature: it is always compiled.
 
-Events are not defined here. They travel as JSON over NATS through the shared outbox of `zerpto-core`.
+Events are not defined here. They travel as JSON over NATS through the shared outbox of `zerpto-core`. Event contracts live in the sibling project `contract.event` (see [../contract.event/README.md](../contract.event/README.md)).
 
 ## Use it from a Rust service
 

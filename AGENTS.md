@@ -22,7 +22,7 @@ from them.
 - `iam` is owned by the IAM service. `billing` is owned by the billing service (the enterprise
   edition of IAM is its client; community IAM does not call it).
   `accounting`, `inventory` and `partner` are owned by those services (order and fulfillment are their
-  clients). `order` is owned by the order service (fulfillment is its client). `relay` is owned by the relay service
+  clients). `invoicing` is owned by the invoicing service (partner is its client). `order` is owned by the order service (fulfillment is its client). `relay` is owned by the relay service
   (billing is its client). `health` is a shared example every service serves.
 
 ## Wire rules
