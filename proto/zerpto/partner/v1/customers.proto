@@ -4,11 +4,21 @@ syntax = "proto3";
 // package.
 package zerpto.partner.v1;
 
+import "google/protobuf/timestamp.proto";
+import "zerpto/common/v1/common.proto";
+
 // Lookups of a tenant's customers.
 service Customers {
   // Whether one customer of a tenant exists and can take new documents.
   // Answered from live data and changes nothing.
   rpc GetCustomer(GetCustomerRequest) returns (GetCustomerResponse);
+
+  // Reads the details of several customers of a tenant in one call, so a
+  // caller does not loop over single lookups. Archived customers are returned
+  // too (old documents keep pointing at them). Ids the tenant has no customer
+  // for are listed in `not_found_ids` (an id of a vendor counts as not found).
+  // Answered from live data and changes nothing.
+  rpc BatchGetCustomers(BatchGetCustomersRequest) returns (BatchGetCustomersResponse);
 }
 
 // Asks about one customer.
@@ -23,6 +33,51 @@ message GetCustomerRequest {
 message GetCustomerResponse {
   // Whether the customer can be used.
   CustomerStatus status = 1;
+}
+
+// Asks for the details of several customers.
+message BatchGetCustomersRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the customers. At most 100, duplicates allowed (answered
+  // once). Empty is allowed and answers empty. More than 100 fails with
+  // INVALID_ARGUMENT.
+  repeated string customer_ids = 2;
+}
+
+// The customers that were found.
+message BatchGetCustomersResponse {
+  // The customers found, active or archived, in no particular order.
+  repeated Customer customers = 1;
+  // Requested ids the tenant has no customer for.
+  repeated string not_found_ids = 2;
+}
+
+// A customer of a tenant.
+message Customer {
+  // Plain UUID of the customer.
+  string customer_id = 1;
+  // The tenant's own reference code, unique among the tenant's customers (a vendor may share it).
+  string code = 2;
+  // Name of the customer.
+  string name = 3;
+  // Email address. Absent when not given.
+  optional string email = 4;
+  // Phone number. Absent when not given.
+  optional string phone = 5;
+  // Tax identification number (NPWP). Absent when not given.
+  optional string tax_id = 6;
+  // Postal address. Absent when none was given.
+  zerpto.common.v1.Address address = 7;
+  // Days the customer has to pay the tenant's invoices.
+  uint32 payment_terms_days = 8;
+  // CUSTOMER_STATUS_ACTIVE or CUSTOMER_STATUS_ARCHIVED. Never
+  // CUSTOMER_STATUS_NOT_FOUND: unknown ids are in `not_found_ids`.
+  CustomerStatus status = 9;
+  // When the customer was created.
+  google.protobuf.Timestamp created_at = 10;
+  // When the customer was last changed.
+  google.protobuf.Timestamp updated_at = 11;
 }
 
 // Whether a customer can be used.

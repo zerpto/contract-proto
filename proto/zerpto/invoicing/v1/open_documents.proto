@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+// OWNED BY THE INVOICING SERVICE. Invoicing owns the accounts receivable
+// invoices (what customers owe the tenant) and the accounts payable bills
+// (what the tenant owes vendors). Partner is the first client: it asks before
+// it archives a customer or a vendor.
+//
+// Conventions for this package:
+//   - Ids are plain UUIDs (lowercase 8-4-4-4-12). HTTP prefixes never appear
+//     here.
+//   - The tenant is always an explicit `tenant_id`.
+//   - gRPC status codes are for infrastructure failures only, and a caller must
+//     fail closed on those (do not archive when the call fails).
+package zerpto.invoicing.v1;
+
+// Questions about documents that are still open against a customer or vendor.
+service OpenDocuments {
+  // Counts the open AR invoices of one customer: invoices in draft and
+  // invoices issued but not fully paid. Void and fully paid invoices do not
+  // count. Answered from live data and changes nothing. A customer with no
+  // invoices, or an unknown one, answers 0.
+  rpc CountOpenInvoices(CountOpenInvoicesRequest) returns (CountOpenInvoicesResponse);
+
+  // Counts the open AP bills of one vendor: bills in draft and bills entered
+  // but not fully paid. Void and fully paid bills do not count. Answered from
+  // live data and changes nothing. A vendor with no bills, or an unknown one,
+  // answers 0.
+  rpc CountOpenBills(CountOpenBillsRequest) returns (CountOpenBillsResponse);
+}
+
+// Asks how many open invoices a customer has.
+message CountOpenInvoicesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the customer (owned by partner).
+  string customer_id = 2;
+}
+
+// How many open invoices the customer has.
+message CountOpenInvoicesResponse {
+  // Number of draft and unpaid (not fully paid) invoices. Zero means the
+  // customer has none and can be archived.
+  uint32 open_count = 1;
+}
+
+// Asks how many open bills a vendor has.
+message CountOpenBillsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the vendor (owned by partner).
+  string vendor_id = 2;
+}
+
+// How many open bills the vendor has.
+message CountOpenBillsResponse {
+  // Number of draft and unpaid (not fully paid) bills. Zero means the vendor
+  // has none and can be archived.
+  uint32 open_count = 1;
+}

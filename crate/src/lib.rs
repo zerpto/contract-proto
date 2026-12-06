@@ -53,6 +53,15 @@ pub mod inventory {
     }
 }
 
+/// Open invoice and bill counts per customer or vendor, owned by the invoicing
+/// service (`zerpto.invoicing.v1`).
+#[cfg(feature = "invoicing")]
+pub mod invoicing {
+    pub mod v1 {
+        tonic::include_proto!("zerpto.invoicing.v1");
+    }
+}
+
 /// Purchase and sales order reads, owned by the order service
 /// (`zerpto.order.v1`).
 #[cfg(feature = "order")]

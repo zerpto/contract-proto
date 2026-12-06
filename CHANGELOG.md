@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.2
+
+Additive; no service has to change. Partner serves the new rpcs, invoicing serves the new package.
+
+- `zerpto.invoicing.v1`, new feature `invoicing` (also in `all`). Owned by the invoicing service; partner is the client.
+  - `OpenDocuments.CountOpenInvoices` (`open_documents.proto`). Draft and unpaid AR invoices of one customer.
+  - `OpenDocuments.CountOpenBills`. Draft and unpaid AP bills of one vendor.
+  - Partner uses them to refuse archiving (`customer_has_open_invoices`, `vendor_has_open_bills`).
+- `zerpto.partner.v1`. Existing rpcs and fields are unchanged.
+  - `Customers.BatchGetCustomers` and the new `Customer` message (details, status, address).
+  - `Vendors.BatchGetVendors`, and `Vendor.status` (field 11).
+  - Batches take at most 100 ids; unknown ids come back in `not_found_ids`.
+
 ## v0.1.1
 
 Additive; no service has to change. Billing is the client of the new package and relay serves it.
@@ -12,7 +25,6 @@ Additive; no service has to change. Billing is the client of the new package and
   JSON, so they are not defined here.
 
 ## v0.1.0
-
 
 First release. `health` and `authorization` moved here from `zerpto-core`. `health` is unchanged on the wire. The
 identity package was renamed to `iam`, so its gRPC path changes (see below).

@@ -38,6 +38,10 @@ const SERVICES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "INVOICING",
+        &["../proto/zerpto/invoicing/v1/open_documents.proto"],
+    ),
+    (
         "ORDER",
         &[
             "../proto/zerpto/order/v1/purchase_orders.proto",
@@ -56,10 +60,7 @@ const SERVICES: &[(&str, &[&str])] = &[
         "REFERENCE_DATA",
         &["../proto/zerpto/referencedata/v1/regions.proto"],
     ),
-    (
-        "RELAY",
-        &["../proto/zerpto/relay/v1/payment_gateway.proto"],
-    ),
+    ("RELAY", &["../proto/zerpto/relay/v1/payment_gateway.proto"]),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
