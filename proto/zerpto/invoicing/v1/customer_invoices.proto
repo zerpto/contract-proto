@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+// OWNED BY THE INVOICING SERVICE. Invoicing owns customer invoices (AR) and
+// vendor bills (AP); other services (payment first) store the plain UUID and
+// ask what they need before they write.
+//
+// Conventions for this package:
+//   - Ids are plain UUIDs (lowercase 8-4-4-4-12). The `inv-`, `cus-`, `vnd-`
+//     and `ten-` style prefixes exist only on HTTP and never appear here.
+//   - Money is a decimal string with two decimals, for example "1250.50", in
+//     the document's `currency`.
+//   - An unknown id is a normal answer, not a "not found" error. gRPC status
+//     codes are for infrastructure failures only, and a caller must fail closed
+//     on those.
+//   - Nothing here changes a document. A service that pays one publishes an
+//     event, and invoicing lowers `amount_due` and moves the status itself.
+package zerpto.invoicing.v1;
+
+// Reads of a tenant's customer invoices (accounts receivable).
+service CustomerInvoices {
+  // The customer invoices of a tenant among the ids asked for, so the
+  // allocations of a customer payment can be checked in one call: the invoice
+  // exists, is the payer's, can take money and still owes enough. Answered from
+  // live data, locks nothing, reserves nothing and changes nothing: what is
+  // owed can drop right after the answer.
+  rpc BatchGetCustomerInvoices(BatchGetCustomerInvoicesRequest) returns (BatchGetCustomerInvoicesResponse);
+
+  // What one customer of a tenant owes on its invoices, so a credit limit can
+  // be checked before a sales order is confirmed. Answered from live data,
+  // locks nothing, reserves nothing and changes nothing: the amounts can change
+  // right after the answer. Orders not yet invoiced are not counted; the caller
+  // adds its own.
+  rpc GetCustomerBalance(GetCustomerBalanceRequest) returns (GetCustomerBalanceResponse);
+}
+
+// Asks what one customer owes.
+message GetCustomerBalanceRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the customer (owned by partner).
+  string customer_id = 2;
+}
+
+// What the customer owes. Every amount is a decimal string with two decimals in
+// the tenant's base currency, the only currency of customer invoices. A
+// customer invoicing has nothing for answers "0.00" in all three.
+message GetCustomerBalanceResponse {
+  // Sum of `amount_due` of the customer's posted and partially paid invoices.
+  // Drafts and voided invoices are not counted.
+  string unpaid_amount = 1;
+  // The customer's money and credit that no invoice has taken yet, never below
+  // "0.00": down payments (the unallocated part of its payments, as invoicing
+  // has learnt it from payment's events) and posted credit notes (none while
+  // invoicing has no customer credit notes).
+  string unapplied_amount = 2;
+  // `unpaid_amount` less `unapplied_amount`. Negative, for example "-250000.00",
+  // when the tenant holds more of the customer's money than it is owed.
+  string balance = 3;
+}
+
+// Asks about several customer invoices.
+message BatchGetCustomerInvoicesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the invoices, without duplicates. At most 500. An empty list
+  // or more than 500 is a caller bug, answered with INVALID_ARGUMENT.
+  repeated string invoice_ids = 2;
+}
+
+// The invoices found.
+message BatchGetCustomerInvoicesResponse {
+  // One entry per id the tenant has, in no particular order. An id the tenant
+  // does not have is left out.
+  repeated CustomerInvoice invoices = 1;
+}
+
+// What a caller needs to know about a customer invoice to apply money to it.
+// Amounts are in `currency`.
+message CustomerInvoice {
+  // Plain UUID of the invoice.
+  string invoice_id = 1;
+  // Plain UUID of the customer billed (owned by partner). A payment from
+  // another customer cannot be applied to it.
+  string customer_id = 2;
+  // Where the invoice stands. Money can be applied only while it is
+  // CUSTOMER_INVOICE_STATUS_POSTED or CUSTOMER_INVOICE_STATUS_PARTIALLY_PAID.
+  CustomerInvoiceStatus status = 3;
+  // ISO 4217 code of the invoice's currency, for example "IDR".
+  string currency = 4;
+  // Total of the invoice with tax, a decimal string with two decimals.
+  string total = 5;
+  // What the invoice still owes, a decimal string with two decimals: `total`
+  // less the payments and credits invoicing has applied so far. It follows
+  // events, so a payment just published may not be subtracted yet.
+  string amount_due = 6;
+  // Document number, unique in the tenant, for example "INV-2026-00042".
+  string number = 7;
+}
+
+// Where a customer invoice stands.
+enum CustomerInvoiceStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  CUSTOMER_INVOICE_STATUS_UNSPECIFIED = 0;
+  // Being written; not booked and takes no money.
+  CUSTOMER_INVOICE_STATUS_DRAFT = 1;
+  // Booked and nothing paid yet; takes money.
+  CUSTOMER_INVOICE_STATUS_POSTED = 2;
+  // Booked and partly paid; takes money up to `amount_due`.
+  CUSTOMER_INVOICE_STATUS_PARTIALLY_PAID = 3;
+  // Fully paid; takes no more money.
+  CUSTOMER_INVOICE_STATUS_PAID = 4;
+  // Voided; takes no money.
+  CUSTOMER_INVOICE_STATUS_VOID = 5;
+}

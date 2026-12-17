@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+// OWNED BY THE ACCOUNTING SERVICE. See `accounts.proto` for the conventions of
+// this package. The `cash-` prefix of a cash account exists only on HTTP.
+package zerpto.accounting.v1;
+
+// Lookups of a tenant's cash accounts: the bank accounts, e-wallets and cash
+// boxes money is paid from and into.
+service CashAccounts {
+  // The cash accounts of a tenant among the ids asked for, so a payment can
+  // check where its money moves before it is recorded. Answered from live data
+  // and changes nothing.
+  rpc BatchGetCashAccounts(BatchGetCashAccountsRequest) returns (BatchGetCashAccountsResponse);
+}
+
+// Asks about several cash accounts.
+message BatchGetCashAccountsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the cash accounts, without duplicates. At most 500. An empty
+  // list or more than 500 is a caller bug, answered with INVALID_ARGUMENT.
+  repeated string cash_account_ids = 2;
+}
+
+// The cash accounts found.
+message BatchGetCashAccountsResponse {
+  // One entry per id the tenant has, in no particular order. An id the tenant
+  // does not have is left out.
+  repeated CashAccount cash_accounts = 1;
+}
+
+// What a caller needs to know about a cash account to move money through it.
+// Money can be moved only when `status` is CASH_ACCOUNT_STATUS_ACTIVE and
+// `accepts_postings` is true; otherwise a payment refuses it
+// (`unknown_cash_account`).
+message CashAccount {
+  // Plain UUID of the cash account.
+  string cash_account_id = 1;
+  // Whether the cash account can take new documents.
+  CashAccountStatus status = 2;
+  // ISO 4217 code of the cash account's currency, for example "IDR".
+  string currency = 3;
+  // Plain UUID of the ledger account the cash account's balance is kept in.
+  string gl_account_id = 4;
+  // True when journal lines can be booked to `gl_account_id`: it is active and
+  // not a grouping account.
+  bool accepts_postings = 5;
+  // Name the tenant gave the cash account, for example "Operasional". Added in
+  // a later release: older servers leave it empty.
+  string name = 6;
+  // Bank the account is held at, for example "BCA". Absent for a cash box.
+  // Added in a later release.
+  optional string bank_name = 7;
+  // Account number at the bank, for example "123-456-7890". Absent for a cash
+  // box. Added in a later release.
+  optional string account_number = 8;
+}
+
+// Whether a cash account can take new documents.
+enum CashAccountStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  CASH_ACCOUNT_STATUS_UNSPECIFIED = 0;
+  // In use: money can be paid from and into it.
+  CASH_ACCOUNT_STATUS_ACTIVE = 1;
+  // Archived: no new documents.
+  CASH_ACCOUNT_STATUS_ARCHIVED = 2;
+}

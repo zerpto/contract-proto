@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+// OWNED BY THE ACCOUNTING SERVICE. See `accounts.proto` for the conventions of
+// this package. The `cc-` prefix of a credit card exists only on HTTP.
+package zerpto.accounting.v1;
+
+// Lookups of a tenant's company credit cards.
+service CreditCards {
+  // The credit cards of a tenant among the ids asked for, so a vendor payment
+  // charged to a card can be checked before it is recorded or posted: the card
+  // is in use and the charge fits under its limit. Answered from live data,
+  // reserves nothing and changes nothing: the balance can grow right after
+  // the answer.
+  rpc BatchGetCreditCards(BatchGetCreditCardsRequest) returns (BatchGetCreditCardsResponse);
+}
+
+// Asks about several credit cards.
+message BatchGetCreditCardsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the credit cards, without duplicates. At most 500. An empty
+  // list or more than 500 is a caller bug, answered with INVALID_ARGUMENT.
+  repeated string credit_card_ids = 2;
+}
+
+// The credit cards found.
+message BatchGetCreditCardsResponse {
+  // One entry per id the tenant has, in no particular order. An id the tenant
+  // does not have is left out (`unknown_credit_card`).
+  repeated CreditCard credit_cards = 1;
+}
+
+// What a caller needs to know about a credit card to charge it. Amounts are in
+// `currency`.
+message CreditCard {
+  // Plain UUID of the credit card.
+  string credit_card_id = 1;
+  // Whether the card can take new charges. An archived card is refused
+  // (`credit_card_archived`).
+  CreditCardStatus status = 2;
+  // ISO 4217 code of the card's currency, for example "IDR".
+  string currency = 3;
+  // Plain UUID of the liability ledger account the card's balance (what is
+  // owed) is kept in. A charge is credited to it.
+  string gl_account_id = 4;
+  // True when journal lines can be booked to `gl_account_id`: it is active and
+  // not a grouping account.
+  bool accepts_postings = 5;
+  // The card's limit, a decimal string with two decimals. Absent when the
+  // tenant tracks no limit: then any charge fits.
+  optional string credit_limit = 6;
+  // What is owed on the card now, a decimal string with two decimals: the
+  // credits less the debits of `gl_account_id` over all posted entries up to
+  // today. Negative when the card was overpaid. A charge fits when `balance`
+  // plus the charge is at most `credit_limit` (`credit_limit_exceeded`
+  // otherwise).
+  string balance = 7;
+  // Name the tenant gave the card, for example "Visa Corporate". Added in a
+  // later release: older servers leave it empty.
+  string name = 8;
+}
+
+// Whether a credit card can take new charges.
+enum CreditCardStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  CREDIT_CARD_STATUS_UNSPECIFIED = 0;
+  // In use: can be charged.
+  CREDIT_CARD_STATUS_ACTIVE = 1;
+  // Archived: takes no new charges.
+  CREDIT_CARD_STATUS_ARCHIVED = 2;
+}

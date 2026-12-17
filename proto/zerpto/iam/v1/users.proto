@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+// OWNED BY THE IAM SERVICE. IAM owns users; other services (partner first) store
+// the plain user UUID and ask IAM for the display details instead of copying
+// them.
+//
+// Conventions for this package: ids are plain UUIDs (lowercase 8-4-4-4-12). The
+// `usr-` and `ten-` prefixes exist only on HTTP and never appear here.
+package zerpto.iam.v1;
+
+// Lookups of a tenant's users.
+service Users {
+  // Names several users of one tenant in one call, for example the salesperson
+  // of each customer on a page, or who created or last changed a record. Answered
+  // from live data and changes nothing. An id the tenant has no user for is
+  // listed in `not_found_ids`; it is a normal answer, not a gRPC error. A user of
+  // another tenant counts as not found.
+  rpc BatchGetUsers(BatchGetUsersRequest) returns (BatchGetUsersResponse);
+}
+
+// Asks for the details of several users.
+message BatchGetUsersRequest {
+  // Plain UUID of the tenant. Only users of this tenant are answered.
+  string tenant_id = 1;
+  // Plain UUIDs of the users. At most 100, duplicates allowed (answered once).
+  // Empty is allowed and answers empty. More than 100 fails with
+  // INVALID_ARGUMENT.
+  repeated string user_ids = 2;
+}
+
+// The users that were found.
+message BatchGetUsersResponse {
+  // The users found, in any status, in no particular order.
+  repeated User users = 1;
+  // Requested ids the tenant has no user for.
+  repeated string not_found_ids = 2;
+}
+
+// What a caller needs to show a user.
+message User {
+  // Plain UUID of the user.
+  string user_id = 1;
+  // The user's display name.
+  string name = 2;
+  // The user's email address.
+  string email = 3;
+  // Whether the user can still sign in.
+  UserStatus status = 4;
+}
+
+// Whether a user can sign in.
+enum UserStatus {
+  // Never sent on purpose.
+  USER_STATUS_UNSPECIFIED = 0;
+  // The user can sign in.
+  USER_STATUS_ACTIVE = 1;
+  // The user was invited and has not accepted yet, or was deactivated or
+  // removed. Callers still show the name of such a user on old records.
+  USER_STATUS_INACTIVE = 2;
+}

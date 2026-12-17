@@ -24,4 +24,9 @@ message GetTenantResponse {
   // ISO 4217 code of the tenant's base currency, for example "IDR". IAM applies
   // its default when the tenant has not chosen one. Empty when `found` is false.
   string base_currency = 2;
+  // IANA name of the tenant's timezone, for example "Asia/Jakarta". IAM applies
+  // its default ("Asia/Jakarta") when the tenant has not chosen one. A caller
+  // uses it to find the tenant's today, for example the date a voided document
+  // is reversed on. Empty when `found` is false.
+  string timezone = 3;
 }

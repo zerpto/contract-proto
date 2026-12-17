@@ -6,9 +6,9 @@ package zerpto.order.v1;
 
 // Reads of a tenant's sales orders.
 service SalesOrders {
-  // One sales order of a tenant with its status and lines, so a delivery can be
-  // checked against it. Answered from live data, locks nothing and changes
-  // nothing.
+  // One sales order of a tenant with its status, customer, currency and lines,
+  // so a delivery can be checked against it and an invoice can copy its prices.
+  // Answered from live data, locks nothing and changes nothing.
   rpc GetSalesOrder(GetSalesOrderRequest) returns (GetSalesOrderResponse);
 }
 
@@ -35,6 +35,15 @@ message SalesOrder {
   SalesOrderStatus status = 2;
   // All lines of the order, in the order they are shown.
   repeated SalesOrderLine lines = 3;
+  // Plain UUID of the customer the order is for (owned by partner). An invoice
+  // made from the order is for this customer.
+  string customer_id = 4;
+  // ISO 4217 code of the order's currency, for example "IDR". Every amount of
+  // the order and its lines is in it, and an invoice made from the order uses
+  // it.
+  string currency = 5;
+  // Document number, unique in the tenant, for example "SO-2026-00042".
+  string number = 6;
 }
 
 // A line of a sales order.
@@ -47,6 +56,16 @@ message SalesOrderLine {
   // Quantity ordered, a decimal string with two decimals, for example "50.00".
   // What has already been delivered is not subtracted.
   string quantity = 3;
+  // What is ordered, in words. An invoice line made from a delivery of this
+  // line copies it.
+  string description = 4;
+  // Price of one unit before tax as ordered, a decimal string with two
+  // decimals in the order's `currency`, for example "52000.00". An invoice line
+  // made from a delivery of this line bills at this price.
+  string unit_price = 5;
+  // Plain UUID of the revenue account the line is booked to (owned by
+  // accounting). An invoice line made from a delivery of this line uses it.
+  string account_id = 6;
 }
 
 // Where a sales order stands.

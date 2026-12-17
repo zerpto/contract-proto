@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+// OWNED BY THE FULFILLMENT SERVICE. Fulfillment owns goods receipts and
+// deliveries; other services (invoicing first) store the plain UUID and ask for
+// what they need.
+//
+// Conventions for this package:
+//   - Ids are plain UUIDs (lowercase 8-4-4-4-12). The `gr-`, `grl-` and `ten-`
+//     prefixes exist only on HTTP and never appear here.
+//   - An unknown id is a normal answer, not a "not found" error. gRPC status
+//     codes are for infrastructure failures only, and a caller must fail closed
+//     on those.
+//   - Nothing here changes a receipt. Which receipt lines are billed is the
+//     invoicing service's record, not fulfillment's.
+package zerpto.fulfillment.v1;
+
+// Reads of a tenant's goods receipts.
+service GoodsReceipts {
+  // The goods receipt lines of a tenant among the ids asked for, each with what
+  // its receipt is, so a vendor bill can be checked against what was received
+  // in one call. Answered from live data, locks nothing and changes nothing.
+  rpc BatchGetGoodsReceiptLines(BatchGetGoodsReceiptLinesRequest) returns (BatchGetGoodsReceiptLinesResponse);
+
+  // The lines of a tenant's posted goods receipts from one vendor, so a vendor
+  // bill can offer what was received. Drafts and cancelled receipts are left
+  // out. Fulfillment does not know which lines are already billed: the caller
+  // (invoicing) subtracts its own billed quantities, and reads the order prices
+  // with `zerpto.order.v1.PurchaseOrders.BatchGetPurchaseOrderLines` and the
+  // tolerances with `zerpto.order.v1.PurchasingSettings.GetPurchasingSettings`.
+  // Answered from live data, locks nothing and changes nothing.
+  rpc ListPostedGoodsReceiptLines(ListPostedGoodsReceiptLinesRequest) returns (ListPostedGoodsReceiptLinesResponse);
+}
+
+// Asks for the posted receipt lines of one vendor.
+message ListPostedGoodsReceiptLinesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the vendor (owned by partner) the goods were received from.
+  string vendor_id = 2;
+  // Most lines to answer in one page, 1 to 500. 0 means 500.
+  uint32 page_size = 3;
+  // `next_page_token` of the previous answer; empty for the first page.
+  string page_token = 4;
+}
+
+// One page of posted receipt lines.
+message ListPostedGoodsReceiptLinesResponse {
+  // Lines of posted receipts of the vendor, oldest `received_date` first, then
+  // receipt number, then the order shown on the receipt. Every entry has
+  // `status` GOODS_RECEIPT_STATUS_POSTED and the receipt fields set.
+  repeated GoodsReceiptLineRef lines = 1;
+  // Pass it as `page_token` to get the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// Asks about several goods receipt lines.
+message BatchGetGoodsReceiptLinesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the receipt lines, without duplicates. At most 500. They can
+  // belong to different receipts.
+  repeated string line_ids = 2;
+}
+
+// The lines found.
+message BatchGetGoodsReceiptLinesResponse {
+  // One entry per id the tenant has, in no particular order. An id the tenant
+  // does not have is left out.
+  repeated GoodsReceiptLineRef lines = 1;
+}
+
+// One goods receipt line together with the facts of its receipt that decide
+// whether it can be billed.
+message GoodsReceiptLineRef {
+  // Plain UUID of the line.
+  string line_id = 1;
+  // Plain UUID of the receipt the line is on.
+  string goods_receipt_id = 2;
+  // Status of that receipt now. Only a line of a
+  // GOODS_RECEIPT_STATUS_POSTED receipt can be billed.
+  GoodsReceiptStatus status = 3;
+  // Plain UUID of the purchase order the receipt is for (owned by order).
+  string purchase_order_id = 4;
+  // Plain UUID of the purchase order line this line receives (owned by
+  // order). Its vendor, unit price and account come from
+  // `zerpto.order.v1.PurchaseOrders.BatchGetPurchaseOrderLines`.
+  string purchase_order_line_id = 5;
+  // Plain UUID of the item received (owned by inventory). Absent for a line
+  // without an item.
+  optional string item_id = 6;
+  // Quantity received on this line, a decimal string with two decimals, for
+  // example "60.00". A bill line for it may bill no more than this.
+  string quantity = 7;
+  // Date the goods were received, `YYYY-MM-DD`.
+  string received_date = 8;
+  // Plain UUID of the vendor the goods came from (owned by partner), as on the
+  // receipt. A bill may only take lines of receipts from its own vendor, so
+  // the caller can check this without reading each purchase order.
+  string vendor_id = 9;
+  // Document number of the receipt, unique in the tenant, for example
+  // "GR-2026-00031", so a bill line can show which receipt it bills.
+  string goods_receipt_number = 10;
+}
+
+// Where a goods receipt stands.
+enum GoodsReceiptStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  GOODS_RECEIPT_STATUS_UNSPECIFIED = 0;
+  // Being written; nothing is received yet and it cannot be billed.
+  GOODS_RECEIPT_STATUS_DRAFT = 1;
+  // Posted: the goods are in stock. It can be billed and no longer changes.
+  GOODS_RECEIPT_STATUS_POSTED = 2;
+  // Cancelled as a draft; it cannot be billed.
+  GOODS_RECEIPT_STATUS_CANCELLED = 3;
+}

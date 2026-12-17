@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+// OWNED BY THE INVOICING SERVICE. See `customer_invoices.proto` for the
+// conventions of this package.
+package zerpto.invoicing.v1;
+
+// Reads of a tenant's vendor bills (accounts payable).
+service VendorBills {
+  // The vendor bills of a tenant among the ids asked for, so the allocations
+  // of a vendor payment can be checked in one call: the bill exists, is the
+  // payee's, can take money and still owes enough. Answered from live data,
+  // locks nothing, reserves nothing and changes nothing: what is owed can drop
+  // right after the answer.
+  rpc BatchGetVendorBills(BatchGetVendorBillsRequest) returns (BatchGetVendorBillsResponse);
+}
+
+// Asks about several vendor bills.
+message BatchGetVendorBillsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the bills, without duplicates. At most 500. An empty list or
+  // more than 500 is a caller bug, answered with INVALID_ARGUMENT.
+  repeated string bill_ids = 2;
+}
+
+// The bills found.
+message BatchGetVendorBillsResponse {
+  // One entry per id the tenant has, in no particular order. An id the tenant
+  // does not have is left out.
+  repeated VendorBill bills = 1;
+}
+
+// What a caller needs to know about a vendor bill to apply money to it.
+// Amounts are in `currency`.
+message VendorBill {
+  // Plain UUID of the bill.
+  string bill_id = 1;
+  // Plain UUID of the vendor that sent it (owned by partner). A payment to
+  // another vendor cannot be applied to it.
+  string vendor_id = 2;
+  // Where the bill stands. Money can be applied only while it is
+  // VENDOR_BILL_STATUS_POSTED or VENDOR_BILL_STATUS_PARTIALLY_PAID.
+  VendorBillStatus status = 3;
+  // ISO 4217 code of the bill's currency, for example "IDR".
+  string currency = 4;
+  // Total of the bill with tax, a decimal string with two decimals.
+  string total = 5;
+  // What the bill still owes, a decimal string with two decimals: `total` less
+  // the payments, down payments and credit notes invoicing has applied so far.
+  // It follows events, so a payment just published may not be subtracted yet.
+  string amount_due = 6;
+  // Document number, unique in the tenant, for example "BILL-2026-00007".
+  string number = 7;
+}
+
+// Where a vendor bill stands.
+enum VendorBillStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  VENDOR_BILL_STATUS_UNSPECIFIED = 0;
+  // Being written; not booked and takes no money.
+  VENDOR_BILL_STATUS_DRAFT = 1;
+  // Booked and nothing paid yet; takes money.
+  VENDOR_BILL_STATUS_POSTED = 2;
+  // Booked and partly paid; takes money up to `amount_due`.
+  VENDOR_BILL_STATUS_PARTIALLY_PAID = 3;
+  // Fully paid; takes no more money.
+  VENDOR_BILL_STATUS_PAID = 4;
+  // Voided; takes no money.
+  VENDOR_BILL_STATUS_VOID = 5;
+}

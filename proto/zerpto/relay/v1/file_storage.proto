@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+// OWNED BY THE RELAY SERVICE. Relay keeps the files of other services (partner
+// first: logos and vendor attachments) so they do not talk to the object store
+// themselves. See `payment_gateway.proto` for the conventions of this package.
+//
+// Permissions: relay does not check who may see or change the record a file
+// belongs to. The calling service checks that before every call, and only that
+// service can reach its files.
+//
+// Idempotency of storing:
+//   - The key is (`requesting_service`, `reference`). `tenant_id` is not part of
+//     the key. It is taken only once a file is stored completely, and then for
+//     good, also after the file is deleted.
+//   - Repeating a request that succeeded returns the first response and stores
+//     nothing new, even if the file has been deleted since. It never brings a
+//     deleted file back.
+//   - A request that reuses a key with any detail or any byte different changes
+//     nothing and fails with ALREADY_EXISTS. An absent optional field differs
+//     from a present one.
+//
+// gRPC status codes:
+//   - INVALID_ARGUMENT: the request breaks a rule written on its fields, or
+//     names a file of another tenant or another service. A caller bug: nothing
+//     was changed. Do not repeat it unchanged.
+//   - ALREADY_EXISTS: the key was used with different data. See above.
+//   - NOT_FOUND: there is no such file (`GetFileDownloadUrl` only).
+//   - UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL and any other code: the outcome
+//     is unknown. Repeat the same request, with backoff.
+package zerpto.relay.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Keeps files for other services and hands out short-lived links to them.
+service Files {
+  // Stores one file, sent in parts: first one message with `details`, then the
+  // bytes in order as one or more messages with `chunk`. Nothing is stored
+  // unless the whole stream arrives. Safe to retry: see the idempotency and
+  // status code rules at the top of this file.
+  rpc StoreFile(stream StoreFileRequest) returns (StoreFileResponse);
+
+  // Makes a link that downloads one file without signing in, for a short time.
+  // Anyone who has the link can use it, so hand it only to a user who may see
+  // the file. Changes nothing.
+  rpc GetFileDownloadUrl(GetFileDownloadUrlRequest) returns (GetFileDownloadUrlResponse);
+
+  // Removes a file for good. Safe to retry: a file that is already deleted, or
+  // an id relay does not know, succeeds and changes nothing.
+  rpc DeleteFile(DeleteFileRequest) returns (DeleteFileResponse);
+}
+
+// One part of a file being stored.
+message StoreFileRequest {
+  // What this message carries. A message with neither, a first message that is
+  // not `details` or a second `details` is INVALID_ARGUMENT.
+  oneof part {
+    // What the file is. The first message of the stream, and only that one.
+    FileDetails details = 1;
+    // The next bytes of the file, not empty and at most 1048576 (1 MiB).
+    bytes chunk = 2;
+  }
+}
+
+// What a file being stored is.
+message FileDetails {
+  // Plain UUID of the tenant the file belongs to.
+  string tenant_id = 1;
+  // Name of the calling service as in its event subjects, for example
+  // "partner": lowercase letters, digits and `-`. Only this service can later
+  // download or delete the file.
+  string requesting_service = 2;
+  // Plain UUID the caller chooses for this one file, normally the id of its own
+  // record of it. Repeated on a retry, never reused for another file, so
+  // replacing a logo takes a new one.
+  string reference = 3;
+  // Plain UUID of the caller's record the file belongs to, for example the
+  // vendor an attachment is on. Relay only keeps it.
+  string owner_id = 4;
+  // What the file is for. It decides which types and sizes are accepted.
+  FileKind kind = 5;
+  // MIME type of the file, for example "application/pdf". It must be one that
+  // `kind` accepts and match the file's first bytes, else INVALID_ARGUMENT.
+  string content_type = 6;
+  // Exact length of the file in bytes, greater than zero and within the limit
+  // of `kind` and `content_type`. A stream with more or fewer bytes is
+  // INVALID_ARGUMENT.
+  int64 size_bytes = 7;
+  // Name the file is downloaded as, without a path, at most 255 characters.
+  // Absent when the caller has none.
+  optional string file_name = 8;
+}
+
+// The file that was stored, by this call or by an earlier identical one.
+message StoreFileResponse {
+  // Plain UUID of the stored file. Keep it: it is how the file is downloaded and
+  // deleted.
+  string file_id = 1;
+  // When the file was stored.
+  google.protobuf.Timestamp created_at = 2;
+}
+
+// Asks for a link to one file.
+message GetFileDownloadUrlRequest {
+  // Plain UUID of the tenant the file belongs to.
+  string tenant_id = 1;
+  // Name of the calling service, the one that stored the file.
+  string requesting_service = 2;
+  // Plain UUID of the file, as `StoreFile` returned it.
+  string file_id = 3;
+}
+
+// A link to a file.
+message GetFileDownloadUrlResponse {
+  // Absolute URL a browser can GET without signing in. Do not store it.
+  string url = 1;
+  // When the link stops working, 15 minutes after it was made.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// Asks to remove one file.
+message DeleteFileRequest {
+  // Plain UUID of the tenant the file belongs to.
+  string tenant_id = 1;
+  // Name of the calling service, the one that stored the file.
+  string requesting_service = 2;
+  // Plain UUID of the file, as `StoreFile` returned it.
+  string file_id = 3;
+}
+
+// The file is gone. Empty.
+message DeleteFileResponse {}
+
+// What a stored file is for. 1 MiB is 1048576 bytes.
+enum FileKind {
+  // Not a valid kind; a request with it is INVALID_ARGUMENT.
+  FILE_KIND_UNSPECIFIED = 0;
+  // A picture that stands for a record, such as a partner's logo: "image/png",
+  // "image/jpeg" or "image/webp", at most 2 MiB.
+  FILE_KIND_LOGO = 1;
+  // A document or proof attached to a record: "application/pdf", "image/jpeg"
+  // or "image/png" at most 10 MiB; "video/mp4", "video/quicktime" or
+  // "video/webm" at most 100 MiB.
+  FILE_KIND_ATTACHMENT = 2;
+}

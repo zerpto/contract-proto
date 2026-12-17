@@ -21,9 +21,12 @@ from them.
   other service is a client and never edits that package without the owner's agreement.
 - `iam` is owned by the IAM service. `billing` is owned by the billing service (the enterprise
   edition of IAM is its client; community IAM does not call it).
-  `accounting`, `inventory` and `partner` are owned by those services (order and fulfillment are their
-  clients). `invoicing` is owned by the invoicing service (partner is its client). `order` is owned by the order service (fulfillment is its client). `relay` is owned by the relay service
-  (billing is its client). `health` is a shared example every service serves.
+  `accounting`, `inventory` and `partner` are owned by those services (order, fulfillment and invoicing are their
+  clients; payment is also a client of `accounting` and `partner`). `order` is owned by the order service
+  (fulfillment, invoicing and payment are its clients). `invoicing` is owned by the invoicing service (payment and order are its
+  clients). `fulfillment` is owned by the fulfillment service and `payment` by the payment service (invoicing
+  is the client of both). `relay` is owned by the relay service
+  (billing and partner are its clients). `health` is a shared example every service serves.
 
 ## Wire rules
 

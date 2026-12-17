@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+// OWNED BY THE PAYMENT SERVICE. Payment owns customer payments received and
+// vendor payments made, with their allocations; other services (invoicing
+// first) store the plain UUID and ask payment to act.
+//
+// Conventions for this package:
+//   - Ids are plain UUIDs (lowercase 8-4-4-4-12). The `apy-`, `bil-`, `po-` and
+//     `ten-` prefixes exist only on HTTP and never appear here.
+//   - A refused business request is an outcome in the response. gRPC status
+//     codes are for infrastructure failures only, and a caller must fail closed
+//     on those.
+package zerpto.payment.v1;
+
+// Vendor payments made by a tenant.
+service VendorPayments {
+  // Applies the unapplied down payments a tenant made to a vendor against the
+  // purchase orders a vendor bill was received on, oldest payment first, up to
+  // `amount`. Payment records the allocations and books each one (Dr Accounts
+  // Payable, Cr Vendor Advances) through accounting on `date`. All or nothing:
+  // when one booking is refused, nothing is applied. Finding no down payment is
+  // not an error: it answers DOWN_PAYMENT_OUTCOME_APPLIED with
+  // `applied_amount` "0.00".
+  //
+  // Payment does not change the bill: the caller (invoicing, which owns bills)
+  // takes `applied_amount` off what the bill owes itself.
+  //
+  // Safe to retry. A bill (`tenant_id`, `ap_invoice_id`) has down payments
+  // applied at most once, also under concurrent calls. Repeating the call
+  // applies nothing new and returns the first answer with `replayed` true. A
+  // refused call records nothing, so it can be repeated later. When the call
+  // fails with a gRPC error the caller cannot know whether it was applied, and
+  // repeats the same request to find out.
+  rpc ApplyDownPayments(ApplyDownPaymentsRequest) returns (ApplyDownPaymentsResponse);
+}
+
+// Asks to apply down payments to one vendor bill. A request that breaks a rule
+// written on its fields is a caller bug, answered with INVALID_ARGUMENT.
+message ApplyDownPaymentsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the vendor bill (owned by invoicing). The key that makes the
+  // call safe to retry.
+  string ap_invoice_id = 2;
+  // Plain UUID of the bill's vendor (owned by partner). Only down payments to
+  // this vendor are used.
+  string vendor_id = 3;
+  // Plain UUIDs of the purchase orders (owned by order) the bill's receipts
+  // belong to, without duplicates. At most 100. Only down payments made against
+  // these orders are used. An empty list applies nothing.
+  repeated string purchase_order_ids = 4;
+  // The most to apply: what the bill owes, a decimal string with two decimals,
+  // greater than zero, in `currency`.
+  string amount = 5;
+  // ISO 4217 code of the bill's currency, for example "IDR".
+  string currency = 6;
+  // Accounting date of the allocations and their bookings, `YYYY-MM-DD`: the
+  // bill's invoice date.
+  string date = 7;
+}
+
+// What was applied.
+message ApplyDownPaymentsResponse {
+  // Whether the down payments are applied, and if not, why.
+  DownPaymentOutcome outcome = 1;
+  // Total applied to the bill, a decimal string with two decimals, at most
+  // `amount`. "0.00" unless `outcome` is DOWN_PAYMENT_OUTCOME_APPLIED.
+  string applied_amount = 2;
+  // One entry per down payment used, oldest first. Empty unless `outcome` is
+  // DOWN_PAYMENT_OUTCOME_APPLIED.
+  repeated DownPaymentAllocation allocations = 3;
+  // True when the bill already had down payments applied and this call applied
+  // nothing new.
+  bool replayed = 4;
+}
+
+// The share of one down payment applied to the bill.
+message DownPaymentAllocation {
+  // Plain UUID of the vendor payment (the down payment).
+  string ap_payment_id = 1;
+  // Amount of it applied to the bill, a decimal string with two decimals,
+  // greater than zero.
+  string amount = 2;
+  // Plain UUID of the journal entry (owned by accounting) that booked this
+  // allocation.
+  string journal_entry_id = 3;
+}
+
+// What happened to a request to apply down payments. Everything except
+// DOWN_PAYMENT_OUTCOME_APPLIED means this call applied nothing.
+enum DownPaymentOutcome {
+  // Never sent on purpose. Treat it as an error in the server.
+  DOWN_PAYMENT_OUTCOME_UNSPECIFIED = 0;
+  // Applied (possibly nothing, when there was no down payment to use).
+  DOWN_PAYMENT_OUTCOME_APPLIED = 1;
+  // The period of `date` is closed.
+  DOWN_PAYMENT_OUTCOME_PERIOD_CLOSED = 2;
+  // The tenant's chart has no Accounts Payable account that accepts postings.
+  DOWN_PAYMENT_OUTCOME_PAYABLE_ACCOUNT_MISSING = 3;
+  // The tenant's chart has no Vendor Advances account that accepts postings.
+  DOWN_PAYMENT_OUTCOME_ADVANCE_ACCOUNT_MISSING = 4;
+  // `currency` is not the currency of the down payments (the tenant's base
+  // currency).
+  DOWN_PAYMENT_OUTCOME_CURRENCY_MISMATCH = 5;
+}

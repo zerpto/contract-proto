@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+// OWNED BY THE TAX SERVICE. Tax owns the tax and withholding rates (REST
+// `/v1/tax-rates`); other services (partner first) store the plain UUID and ask
+// tax to name it instead of copying the rate.
+//
+// Conventions for this package: ids are plain UUIDs (lowercase 8-4-4-4-12). The
+// `tax-` and `ten-` prefixes exist only on HTTP and never appear here.
+package zerpto.tax.v1;
+
+// Lookups of a tenant's tax rates.
+service TaxRates {
+  // Names several tax rates of one tenant in one call, for example the
+  // withholding rate of each vendor on a page. Answered from live data and
+  // changes nothing. An id the tenant has no rate for is listed in
+  // `not_found_ids`; it is a normal answer, not a gRPC error. Archived rates are
+  // still answered, so old records keep their names.
+  rpc BatchGetTaxRates(BatchGetTaxRatesRequest) returns (BatchGetTaxRatesResponse);
+}
+
+// Asks for the details of several tax rates.
+message BatchGetTaxRatesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the tax rates. At most 100, duplicates allowed (answered
+  // once). Empty is allowed and answers empty. More than 100 fails with
+  // INVALID_ARGUMENT.
+  repeated string tax_rate_ids = 2;
+}
+
+// The tax rates that were found.
+message BatchGetTaxRatesResponse {
+  // The rates found, active or archived, in no particular order.
+  repeated TaxRate tax_rates = 1;
+  // Requested ids the tenant has no tax rate for.
+  repeated string not_found_ids = 2;
+}
+
+// What a caller needs to show a tax rate.
+message TaxRate {
+  // Plain UUID of the tax rate.
+  string tax_rate_id = 1;
+  // Display name, for example "PPh 23".
+  string name = 2;
+  // The rate in percent, a decimal string with up to four decimals, for example
+  // "2" or "11.0000" (the same value as `rate` on REST).
+  string rate = 3;
+}

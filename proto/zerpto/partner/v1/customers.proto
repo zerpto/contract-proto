@@ -33,6 +33,10 @@ message GetCustomerRequest {
 message GetCustomerResponse {
   // Whether the customer can be used.
   CustomerStatus status = 1;
+  // The customer. Set when `status` is active or archived, absent when it is
+  // CUSTOMER_STATUS_NOT_FOUND. Added in a later release: older servers always
+  // leave it absent, so a caller that needs it fails closed without it.
+  Customer customer = 2;
 }
 
 // Asks for the details of several customers.
@@ -69,7 +73,8 @@ message Customer {
   optional string tax_id = 6;
   // Postal address. Absent when none was given.
   zerpto.common.v1.Address address = 7;
-  // Days the customer has to pay the tenant's invoices.
+  // Days the customer has to pay the tenant's invoices. An invoice without a
+  // due date is due this many days after its invoice date.
   uint32 payment_terms_days = 8;
   // CUSTOMER_STATUS_ACTIVE or CUSTOMER_STATUS_ARCHIVED. Never
   // CUSTOMER_STATUS_NOT_FOUND: unknown ids are in `not_found_ids`.
@@ -78,6 +83,11 @@ message Customer {
   google.protobuf.Timestamp created_at = 10;
   // When the customer was last changed.
   google.protobuf.Timestamp updated_at = 11;
+  // The most the customer may owe the tenant, a decimal string with two
+  // decimals in the tenant's base currency, for example "50000000.00". Absent
+  // means no limit (older servers never send it); "0.00" means no credit.
+  // Partner only stores it: the service that books a sale compares it.
+  optional string credit_limit = 12;
 }
 
 // Whether a customer can be used.

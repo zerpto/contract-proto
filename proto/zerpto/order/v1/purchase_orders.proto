@@ -18,8 +18,8 @@ import "google/protobuf/timestamp.proto";
 // Reads of a tenant's purchase orders.
 service PurchaseOrders {
   // The purchase order lines of a tenant among the ids asked for, each with
-  // what its order is, so a goods receipt can be checked in one call. Answered
-  // from live data, locks nothing and changes nothing.
+  // what its order is, so a goods receipt or a vendor bill can be checked in
+  // one call. Answered from live data, locks nothing and changes nothing.
   rpc BatchGetPurchaseOrderLines(BatchGetPurchaseOrderLinesRequest) returns (BatchGetPurchaseOrderLinesResponse);
 
   // Whole purchase orders of a tenant, with their lines, to show them next to
@@ -67,6 +67,15 @@ message PurchaseOrderLineRef {
   string line_subtotal = 7;
   // ISO 4217 code of the order's currency, for example "IDR".
   string currency = 8;
+  // Price of one unit before tax as ordered, a decimal string with two
+  // decimals in `currency`. A vendor bill line for a receipt of this line must
+  // bill at this price.
+  string unit_price = 9;
+  // Plain UUID of the account the line is booked to (owned by accounting). A
+  // vendor bill line for a receipt of this line falls back to it.
+  string account_id = 10;
+  // What is ordered, in words. A vendor bill made from receipts copies it.
+  string description = 11;
 }
 
 // Asks for several purchase orders.

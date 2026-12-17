@@ -1,0 +1,125 @@
+syntax = "proto3";
+
+// OWNED BY THE FULFILLMENT SERVICE. See `goods_receipts.proto` for the
+// conventions of this package. The `dn-` prefix of a delivery exists only on
+// HTTP and never appears here. Nothing here changes a delivery: which delivery
+// lines are invoiced is the invoicing service's record, not fulfillment's.
+package zerpto.fulfillment.v1;
+
+// Reads of a tenant's sales deliveries.
+service Deliveries {
+  // The delivery lines of one sales order, each with what its delivery is, so
+  // an invoice can be made from what was delivered in one call. Answered from
+  // live data, locks nothing and changes nothing.
+  //
+  // Without `delivery_ids` it answers the lines of every posted delivery of
+  // the order (drafts are left out). With `delivery_ids` it answers the lines
+  // of exactly those deliveries, whatever their status, so the caller can tell
+  // a delivery that does not exist (left out) from one that is not posted yet
+  // (present with DELIVERY_STATUS_DRAFT).
+  rpc ListPostedDeliveryLines(ListPostedDeliveryLinesRequest) returns (ListPostedDeliveryLinesResponse);
+
+  // One delivery of a tenant by id, whatever its status and sales order, with
+  // its lines, so a caller that only holds the delivery id (an invoice screen
+  // opened from a delivery) need not know the sales order first. Answered from
+  // live data, locks nothing and changes nothing.
+  rpc GetDelivery(GetDeliveryRequest) returns (GetDeliveryResponse);
+}
+
+// Asks about one delivery.
+message GetDeliveryRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the delivery.
+  string delivery_id = 2;
+}
+
+// The delivery, if the tenant has it.
+message GetDeliveryResponse {
+  // Absent when the tenant has no delivery with this id.
+  Delivery delivery = 1;
+}
+
+// A delivery with its lines.
+message Delivery {
+  // Plain UUID of the delivery.
+  string delivery_id = 1;
+  // Document number, unique in the tenant, for example "DN-2026-00018".
+  string delivery_number = 2;
+  // Date the goods left the warehouse, `YYYY-MM-DD`.
+  string delivery_date = 3;
+  // Where the delivery stands. Only a DELIVERY_STATUS_POSTED delivery can be
+  // invoiced.
+  DeliveryStatus status = 4;
+  // Plain UUID of the sales order the delivery is for (owned by order).
+  string sales_order_id = 5;
+  // Plain UUID of the customer the goods went to (owned by partner).
+  string customer_id = 6;
+  // The lines, in the order shown on the delivery. At least one.
+  repeated DeliveryLineRef lines = 7;
+}
+
+// Asks for the delivery lines of one sales order.
+message ListPostedDeliveryLinesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUID of the sales order (owned by order) the deliveries are for.
+  string sales_order_id = 2;
+  // Plain UUIDs of the deliveries to read, without duplicates. At most 100.
+  // Empty means every posted delivery of the order. When set, each delivery
+  // the tenant has for this order is answered whatever its status; an id the
+  // tenant does not have, or a delivery of another sales order, is left out.
+  repeated string delivery_ids = 3;
+}
+
+// The lines found.
+message ListPostedDeliveryLinesResponse {
+  // Every line of every delivery answered, grouped by delivery (oldest
+  // `delivery_date` first, then `delivery_number`) and in the order shown on
+  // the delivery. A delivery always has at least one line, so a delivery found
+  // is never missing from this list. Empty when the order has no posted
+  // delivery, or when none of `delivery_ids` was found.
+  repeated DeliveryLineRef lines = 1;
+}
+
+// One delivery line together with the facts of its delivery that decide
+// whether it can be invoiced.
+message DeliveryLineRef {
+  // Plain UUID of the line.
+  string line_id = 1;
+  // Plain UUID of the delivery the line is on.
+  string delivery_id = 2;
+  // Document number of that delivery, unique in the tenant, for example
+  // "DN-2026-00018".
+  string delivery_number = 3;
+  // Date the goods left the warehouse, `YYYY-MM-DD`.
+  string delivery_date = 4;
+  // Status of that delivery now. Only a line of a DELIVERY_STATUS_POSTED
+  // delivery can be invoiced.
+  DeliveryStatus status = 5;
+  // Plain UUID of the sales order the delivery is for (owned by order). Always
+  // the `sales_order_id` asked for.
+  string sales_order_id = 6;
+  // Plain UUID of the sales order line this line delivers (owned by order).
+  // Its description, unit price and account come from
+  // `zerpto.order.v1.SalesOrders.GetSalesOrder`.
+  string sales_order_line_id = 7;
+  // Plain UUID of the item delivered (owned by inventory). Absent for a line
+  // without an item.
+  optional string item_id = 8;
+  // Quantity delivered on this line, positive, a decimal string with two
+  // decimals, for example "40.00". An invoice line for it bills this quantity.
+  string quantity = 9;
+}
+
+// Where a delivery stands.
+enum DeliveryStatus {
+  // Never sent on purpose. Treat it as an error in the server.
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  // Being written, or being posted and not yet confirmed by inventory; no
+  // goods have left and it cannot be invoiced.
+  DELIVERY_STATUS_DRAFT = 1;
+  // Posted: the goods have left the warehouse. It can be invoiced and no
+  // longer changes.
+  DELIVERY_STATUS_POSTED = 2;
+}

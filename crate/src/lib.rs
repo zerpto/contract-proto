@@ -9,8 +9,10 @@ pub mod common {
     }
 }
 
-/// Chart of accounts and accounting period lookups, owned by the accounting
-/// service (`zerpto.accounting.v1`).
+/// Chart of accounts, cash account, credit card and accounting period lookups,
+/// and journal postings of
+/// other services' documents, owned by the accounting service
+/// (`zerpto.accounting.v1`).
 #[cfg(feature = "accounting")]
 pub mod accounting {
     pub mod v1 {
@@ -24,6 +26,15 @@ pub mod accounting {
 pub mod billing {
     pub mod v1 {
         tonic::include_proto!("zerpto.billing.v1");
+    }
+}
+
+/// Goods receipt line and sales delivery line reads, owned by the fulfillment service
+/// (`zerpto.fulfillment.v1`).
+#[cfg(feature = "fulfillment")]
+pub mod fulfillment {
+    pub mod v1 {
+        tonic::include_proto!("zerpto.fulfillment.v1");
     }
 }
 
@@ -53,8 +64,9 @@ pub mod inventory {
     }
 }
 
-/// Open invoice and bill counts per customer or vendor, owned by the invoicing
-/// service (`zerpto.invoicing.v1`).
+/// Customer invoice, customer balance and vendor bill reads, and open invoice
+/// and bill counts per customer or vendor, owned by the invoicing service
+/// (`zerpto.invoicing.v1`).
 #[cfg(feature = "invoicing")]
 pub mod invoicing {
     pub mod v1 {
@@ -79,6 +91,15 @@ pub mod partner {
     }
 }
 
+/// Vendor payments and down payments, owned by the payment service
+/// (`zerpto.payment.v1`).
+#[cfg(feature = "payment")]
+pub mod payment {
+    pub mod v1 {
+        tonic::include_proto!("zerpto.payment.v1");
+    }
+}
+
 /// Region tree and address checks, owned by the reference-data service
 /// (`zerpto.referencedata.v1`).
 #[cfg(feature = "reference-data")]
@@ -88,11 +109,20 @@ pub mod referencedata {
     }
 }
 
-/// Payment pages and refunds through the payment provider, owned by the relay
-/// service (`zerpto.relay.v1`).
+/// Payment pages and refunds through the payment provider, and file storage,
+/// owned by the relay service (`zerpto.relay.v1`).
 #[cfg(feature = "relay")]
 pub mod relay {
     pub mod v1 {
         tonic::include_proto!("zerpto.relay.v1");
+    }
+}
+
+/// Tax and withholding rate lookups, owned by the tax service
+/// (`zerpto.tax.v1`).
+#[cfg(feature = "tax")]
+pub mod tax {
+    pub mod v1 {
+        tonic::include_proto!("zerpto.tax.v1");
     }
 }

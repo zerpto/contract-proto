@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+// OWNED BY THE IAM SERVICE. The source of truth lives in this repo
+// (com.zerpto.proto); the IAM service changes it here and implements the
+// server. Every other service uses only the generated client.
+package zerpto.iam.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Approval of documents that other services own. A service calls it when a
+// document is ready to move on (for example a purchase order about to be
+// issued), and IAM decides from the tenant's approval rules whether someone
+// must sign off first. The approvers decide over REST (`/v1/iam/approvals`);
+// the outcome of that decision reaches the requesting service as an event, not
+// through this service.
+service Approvals {
+  // Asks whether a document needs approval and, if it does, opens an approval
+  // request for it. IAM compares `amount` and `currency` with the active
+  // approval rule of the document type: a document at or above the rule's
+  // threshold needs one approval, any other document (or a type with no active
+  // rule) needs none.
+  //
+  // Idempotent per tenant, document type and document id: calling it again for
+  // the same document never opens a second request. While a request is open it
+  // answers the same `PENDING` outcome and the same `approval_id`. Ids on this
+  // call are plain lowercase UUIDs (no `ten-`, `usr-` or other prefix).
+  //
+  // Status codes: INVALID_ARGUMENT for a malformed id, an unknown
+  // `document_type` or an `amount` that is not a decimal string.
+  rpc RequestApproval(RequestApprovalRequest) returns (RequestApprovalResponse);
+
+  // The latest approval request of each document asked for, so a document
+  // screen can show who requested and who decided without reading IAM's REST.
+  // A document that never needed approval is left out. Answered from live data
+  // and changes nothing.
+  //
+  // Status codes: INVALID_ARGUMENT for a malformed id, an unknown
+  // `document_type` or more than 100 ids.
+  rpc BatchGetApprovalsByDocument(BatchGetApprovalsByDocumentRequest) returns (BatchGetApprovalsByDocumentResponse);
+}
+
+// Kind of document that can need approval. The same kinds as the
+// `document_type` of the REST approval rules, in upper case.
+enum DocumentType {
+  // Not set. Always rejected with INVALID_ARGUMENT.
+  DOCUMENT_TYPE_UNSPECIFIED = 0;
+  // A purchase order (REST `purchase_order`).
+  DOCUMENT_TYPE_PURCHASE_ORDER = 1;
+  // A vendor invoice, accounts payable (REST `ap_invoice`).
+  DOCUMENT_TYPE_AP_INVOICE = 2;
+  // A payment to a vendor, accounts payable (REST `ap_payment`).
+  DOCUMENT_TYPE_AP_PAYMENT = 3;
+}
+
+// Asks IAM whether a document needs approval.
+message RequestApprovalRequest {
+  // Id of the tenant that owns the document (plain lowercase UUID, no `ten-`
+  // prefix).
+  string tenant_id = 1;
+  // Kind of the document. Must not be `DOCUMENT_TYPE_UNSPECIFIED`.
+  DocumentType document_type = 2;
+  // Id of the document in the service that owns it (plain lowercase UUID).
+  // Together with `tenant_id` and `document_type` it makes the call
+  // idempotent.
+  string document_id = 3;
+  // Human-readable number of the document, such as `PO-000123`. Shown to the
+  // approvers. Free text; may be empty when the document has no number yet.
+  string document_number = 4;
+  // Total amount of the document, compared with the rule's threshold. Decimal
+  // string with a dot and no thousands separator, at the scale of `currency`
+  // (for example `"1250.50"`). Never a float.
+  string amount = 5;
+  // Currency of `amount`: ISO 4217 code in upper case, such as `IDR`.
+  string currency = 6;
+  // Id of the user who asks (plain lowercase UUID, no `usr-` prefix). This
+  // user cannot approve the request.
+  string requested_by = 7;
+}
+
+// Whether the document may go on.
+enum Outcome {
+  // Not set. A server never sends it; treat it as an error.
+  OUTCOME_UNSPECIFIED = 0;
+  // No approval is needed: no active rule for the document type, or the amount
+  // is below the threshold. The document may go on. `approval_id` is not set.
+  OUTCOME_NOT_REQUIRED = 1;
+  // An approval request is open and waits for an approver. The document must
+  // wait. `approval_id` is set.
+  OUTCOME_PENDING = 2;
+}
+
+// The answer to a request for approval.
+message RequestApprovalResponse {
+  // Whether the document needs approval.
+  Outcome outcome = 1;
+  // Id of the approval request (plain lowercase UUID, no prefix). Set only
+  // when `outcome` is `OUTCOME_PENDING`; not set otherwise.
+  optional string approval_id = 2;
+}
+
+// Asks for the approval state of several documents of one type.
+message BatchGetApprovalsByDocumentRequest {
+  // Id of the tenant (plain lowercase UUID, no prefix).
+  string tenant_id = 1;
+  // Kind of all the documents. Must not be `DOCUMENT_TYPE_UNSPECIFIED`.
+  DocumentType document_type = 2;
+  // Plain lowercase UUIDs of the documents in the service that owns them. At
+  // most 100; duplicates are answered once.
+  repeated string document_ids = 3;
+}
+
+// The approval requests found.
+message BatchGetApprovalsByDocumentResponse {
+  // One entry per document that has an approval request, in no particular
+  // order. A document without one is left out.
+  repeated DocumentApproval approvals = 1;
+}
+
+// The latest approval request of one document.
+message DocumentApproval {
+  // Plain lowercase UUID of the document.
+  string document_id = 1;
+  // Plain lowercase UUID of the approval request.
+  string approval_id = 2;
+  // Where the request stands.
+  ApprovalStatus status = 3;
+  // Plain lowercase UUID of the user who asked (see `Users.BatchGetUsers`).
+  string requested_by = 4;
+  // When the request was opened.
+  google.protobuf.Timestamp requested_at = 5;
+  // Plain lowercase UUID of the user who approved or rejected. Absent while
+  // pending.
+  optional string decided_by = 6;
+  // When it was decided. Absent while pending.
+  optional google.protobuf.Timestamp decided_at = 7;
+}
+
+// Where an approval request stands.
+enum ApprovalStatus {
+  // Not set. A server never sends it; treat it as an error.
+  APPROVAL_STATUS_UNSPECIFIED = 0;
+  // Waits for an approver.
+  APPROVAL_STATUS_PENDING = 1;
+  // Approved; the document may go on.
+  APPROVAL_STATUS_APPROVED = 2;
+  // Rejected; the document must not go on.
+  APPROVAL_STATUS_REJECTED = 3;
+}

@@ -12,6 +12,26 @@ service Warehouses {
   // Whether one warehouse of a tenant exists and can take new documents, and
   // what it is. Answered from live data and changes nothing.
   rpc GetWarehouse(GetWarehouseRequest) returns (GetWarehouseResponse);
+
+  // The warehouses of a tenant among the ids asked for, so a list of documents
+  // can show warehouse codes and names in one call. An id the tenant does not
+  // have is left out. Answered from live data and changes nothing.
+  rpc BatchGetWarehouses(BatchGetWarehousesRequest) returns (BatchGetWarehousesResponse);
+}
+
+// Asks about several warehouses.
+message BatchGetWarehousesRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // Plain UUIDs of the warehouses, duplicates allowed (answered once). At most
+  // 100; more fails with INVALID_ARGUMENT.
+  repeated string warehouse_ids = 2;
+}
+
+// The warehouses found.
+message BatchGetWarehousesResponse {
+  // One entry per id the tenant has, in no particular order.
+  repeated Warehouse warehouses = 1;
 }
 
 // Asks about one warehouse.

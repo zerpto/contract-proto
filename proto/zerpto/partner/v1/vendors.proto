@@ -72,6 +72,11 @@ message Vendor {
   // VENDOR_STATUS_UNSPECIFIED, so a caller that needs it uses the status of
   // GetVendorResponse instead.
   VendorStatus status = 11;
+  // The most the tenant may owe the vendor, a decimal string with two decimals
+  // in the tenant's base currency, for example "50000000.00". Absent means no
+  // limit (older servers never send it); "0.00" means no credit. Partner only
+  // stores it: the service that books a purchase compares it.
+  optional string credit_limit = 12;
 }
 
 // Asks for the details of several vendors.

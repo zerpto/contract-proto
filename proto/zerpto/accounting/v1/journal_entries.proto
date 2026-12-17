@@ -1,0 +1,206 @@
+syntax = "proto3";
+
+// OWNED BY THE ACCOUNTING SERVICE. See `accounts.proto` for the conventions of
+// this package.
+package zerpto.accounting.v1;
+
+// Books other services' documents to a tenant's ledger. The caller waits for
+// the answer: a refusal (closed period, unusable account) means nothing was
+// booked, and the caller refuses its own document.
+service JournalEntries {
+  // Books the journal entry of one source document, such as a customer invoice
+  // being posted. Accounting checks that debits equal credits, that every
+  // account exists and accepts postings, that the currency is the tenant's base
+  // currency and that the period of `date` is open (opening it when it does not
+  // exist yet, as `Periods.GetPeriodForDate` does).
+  //
+  // Safe to retry. A source (`tenant_id`, `source_type`, `source_id`) gets at
+  // most one entry, also under concurrent calls. Repeating the same request
+  // (same date, currency and lines) books nothing new and answers
+  // JOURNAL_POSTING_OUTCOME_POSTED with the first entry and `replayed` true. A
+  // different request for a source that already has an entry books nothing and
+  // answers JOURNAL_POSTING_OUTCOME_SOURCE_CONFLICT, so the caller must not let
+  // its document change between a post and its own commit. A source whose entry
+  // was reversed cannot be posted again (JOURNAL_POSTING_OUTCOME_SOURCE_REVERSED).
+  // A refused call records nothing, so the same source can be posted later.
+  //
+  // When the call fails with a gRPC error the caller cannot know whether the
+  // entry was booked, and repeats the same request to find out.
+  rpc PostJournalEntry(PostJournalEntryRequest) returns (PostJournalEntryResponse);
+
+  // Reverses the entry of one source document, such as a customer invoice
+  // being voided: a new entry dated `date` with every debit and credit swapped.
+  // The original stays, marked reversed.
+  //
+  // Safe to retry. A source is reversed at most once; repeating the call books
+  // nothing new and answers JOURNAL_REVERSAL_OUTCOME_REVERSED with the first
+  // reversal and `replayed` true, whatever `date` the repeat carries. A refused
+  // call records nothing.
+  rpc ReverseJournalEntry(ReverseJournalEntryRequest) returns (ReverseJournalEntryResponse);
+}
+
+// The entry of one source document. A request that breaks a rule written on
+// its fields is a caller bug, answered with INVALID_ARGUMENT.
+message PostJournalEntryRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // What kind of document the entry books. Must not be unspecified.
+  JournalSourceType source_type = 2;
+  // Plain UUID of that document, owned by the caller. Shown with the entry so
+  // a reader can go back to the document.
+  string source_id = 3;
+  // Accounting date of the entry, `YYYY-MM-DD`: the document's date (the
+  // invoice date for an invoice). Decides the period.
+  string date = 4;
+  // Text shown on the entry, for example "Customer invoice INV-2026-00045".
+  // Not empty, at most 500 characters.
+  string description = 5;
+  // ISO 4217 code of the entry's currency, for example "IDR". Anything other
+  // than the tenant's base currency answers
+  // JOURNAL_POSTING_OUTCOME_CURRENCY_MISMATCH.
+  string currency = 6;
+  // The lines, booked in this order. At least two and at most 500. Total debits
+  // must equal total credits. An account can appear more than once.
+  repeated JournalLine lines = 7;
+}
+
+// One line of an entry: a debit or a credit to one account.
+message JournalLine {
+  // Plain UUID of the account (from `Accounts.BatchGetAccounts` or
+  // `Accounts.GetControlAccounts`).
+  string account_id = 1;
+  // Text shown on the line, for example "Receivable INV-2026-00045". Absent
+  // when the line has none.
+  optional string description = 2;
+  // Debit amount, a decimal string with two decimals, never negative, for
+  // example "1250000.00". "0.00" on a credit line.
+  string debit = 3;
+  // Credit amount, a decimal string with two decimals, never negative. "0.00"
+  // on a debit line. Exactly one of `debit` and `credit` is greater than zero.
+  string credit = 4;
+}
+
+// What happened to the entry.
+message PostJournalEntryResponse {
+  // Whether the entry is booked, and if not, why.
+  JournalPostingOutcome outcome = 1;
+  // Plain UUID of the entry booked for the source. Set when `outcome` is
+  // JOURNAL_POSTING_OUTCOME_POSTED, and when it is
+  // JOURNAL_POSTING_OUTCOME_SOURCE_CONFLICT or
+  // JOURNAL_POSTING_OUTCOME_SOURCE_REVERSED (the entry the source already
+  // has); absent otherwise.
+  optional string journal_entry_id = 2;
+  // Number of that entry, unique in the tenant, for example "JE-2026-000123".
+  // Set exactly when `journal_entry_id` is.
+  optional string journal_entry_number = 3;
+  // True when the source already had this entry and this call booked nothing.
+  bool replayed = 4;
+  // Plain UUIDs of the accounts that made the entry fail. Set only when
+  // `outcome` is JOURNAL_POSTING_OUTCOME_UNKNOWN_ACCOUNT or
+  // JOURNAL_POSTING_OUTCOME_ACCOUNT_NOT_POSTABLE.
+  repeated string rejected_account_ids = 5;
+}
+
+// Asks to reverse the entry of one source document. A request that breaks a
+// rule written on its fields is a caller bug, answered with INVALID_ARGUMENT.
+message ReverseJournalEntryRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // The kind of document whose entry is reversed. Must not be unspecified.
+  JournalSourceType source_type = 2;
+  // Plain UUID of that document, as sent to `PostJournalEntry`.
+  string source_id = 3;
+  // Accounting date of the reversal, `YYYY-MM-DD`: today in the tenant's
+  // timezone when a document is voided. Decides the period.
+  string date = 4;
+}
+
+// What happened to the reversal.
+message ReverseJournalEntryResponse {
+  // Whether the entry is reversed, and if not, why.
+  JournalReversalOutcome outcome = 1;
+  // Plain UUID of the entry that was reversed. Set unless `outcome` is
+  // JOURNAL_REVERSAL_OUTCOME_NOT_FOUND.
+  optional string journal_entry_id = 2;
+  // Plain UUID of the reversing entry. Set only when `outcome` is
+  // JOURNAL_REVERSAL_OUTCOME_REVERSED.
+  optional string reversal_entry_id = 3;
+  // Number of the reversing entry, for example "JE-2026-000124". Set exactly
+  // when `reversal_entry_id` is.
+  optional string reversal_entry_number = 4;
+  // True when the source was already reversed and this call booked nothing.
+  bool replayed = 5;
+}
+
+// The kind of document a journal entry books. Together with the document's id
+// it is the key that makes posting and reversing safe to retry.
+enum JournalSourceType {
+  // Not a valid source; a request with it is refused as a caller bug.
+  JOURNAL_SOURCE_TYPE_UNSPECIFIED = 0;
+  // A customer invoice of the invoicing service: Dr Accounts Receivable, Cr
+  // revenue per line account.
+  JOURNAL_SOURCE_TYPE_AR_INVOICE = 1;
+  // A vendor bill of the invoicing service: Dr expense or inventory per line
+  // account, Cr Accounts Payable.
+  JOURNAL_SOURCE_TYPE_AP_INVOICE = 2;
+  // One allocation of a vendor payment of the payment service to a bill: Dr
+  // Accounts Payable, Cr Vendor Advances, for the allocated amount. It moves
+  // money the payment's own JOURNAL_SOURCE_TYPE_AP_PAYMENT entry put in Vendor
+  // Advances onto the bill, whether the allocation was on the payment when it
+  // was confirmed, added later, or is a down payment applied when a bill is
+  // posted. `source_id` is the allocation's id, so a payment split over several
+  // bills gets one entry per allocation. Removing an allocation reverses its
+  // entry; since a reversed source cannot be posted again, allocating to the
+  // same bill again needs a new allocation id.
+  JOURNAL_SOURCE_TYPE_AP_PAYMENT_ALLOCATION = 3;
+  // A customer payment of the payment service, booked when it is recorded (it
+  // has no draft), on its payment date. `source_id` is the payment's id. Dr the
+  // ledger account of the cash account the money came into, for the whole
+  // amount; Cr Accounts Receivable for the part allocated to invoices, when
+  // above zero; Cr Unearned Revenue for the part no invoice took, when above
+  // zero. One entry per payment, whatever the number of invoices.
+  JOURNAL_SOURCE_TYPE_AR_PAYMENT = 4;
+  // A vendor payment of the payment service, booked when it is confirmed, on
+  // its payment date. `source_id` is the payment's id. Dr Vendor Advances for
+  // the whole amount; Cr the ledger account of the cash account it was paid
+  // from, or the liability account of the credit card it was charged to. Each
+  // allocation then books its own JOURNAL_SOURCE_TYPE_AP_PAYMENT_ALLOCATION
+  // entry. Voiding the payment reverses this entry and every allocation entry
+  // still booked.
+  JOURNAL_SOURCE_TYPE_AP_PAYMENT = 5;
+}
+
+// What happened to a posting. Everything except JOURNAL_POSTING_OUTCOME_POSTED
+// means this call booked nothing.
+enum JournalPostingOutcome {
+  // Never sent on purpose. Treat it as an error in the server.
+  JOURNAL_POSTING_OUTCOME_UNSPECIFIED = 0;
+  // The entry is booked (now, or by an earlier identical call).
+  JOURNAL_POSTING_OUTCOME_POSTED = 1;
+  // The period of `date` is closed.
+  JOURNAL_POSTING_OUTCOME_PERIOD_CLOSED = 2;
+  // An account is not one of the tenant's; see `rejected_account_ids`.
+  JOURNAL_POSTING_OUTCOME_UNKNOWN_ACCOUNT = 3;
+  // An account is archived or a grouping account; see `rejected_account_ids`.
+  JOURNAL_POSTING_OUTCOME_ACCOUNT_NOT_POSTABLE = 4;
+  // `currency` is not the tenant's base currency.
+  JOURNAL_POSTING_OUTCOME_CURRENCY_MISMATCH = 5;
+  // The source already has an entry that differs from this request.
+  JOURNAL_POSTING_OUTCOME_SOURCE_CONFLICT = 6;
+  // The source's entry was reversed; it cannot be posted again.
+  JOURNAL_POSTING_OUTCOME_SOURCE_REVERSED = 7;
+}
+
+// What happened to a reversal. Everything except
+// JOURNAL_REVERSAL_OUTCOME_REVERSED means this call booked nothing.
+enum JournalReversalOutcome {
+  // Never sent on purpose. Treat it as an error in the server.
+  JOURNAL_REVERSAL_OUTCOME_UNSPECIFIED = 0;
+  // The entry is reversed (now, or by an earlier call).
+  JOURNAL_REVERSAL_OUTCOME_REVERSED = 1;
+  // The period of `date` is closed.
+  JOURNAL_REVERSAL_OUTCOME_PERIOD_CLOSED = 2;
+  // The source has no entry: it was never posted (for example a zero-total
+  // invoice), or the posting was refused.
+  JOURNAL_REVERSAL_OUTCOME_NOT_FOUND = 3;
+}

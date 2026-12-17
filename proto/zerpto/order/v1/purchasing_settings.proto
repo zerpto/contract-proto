@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+// OWNED BY THE ORDER SERVICE. See `purchase_orders.proto` for the conventions of
+// this package.
+package zerpto.order.v1;
+
+// Reads of a tenant's purchasing settings.
+service PurchasingSettings {
+  // The purchasing settings of a tenant: how far a vendor bill may differ from
+  // what was ordered and received, and the accounts the differences and down
+  // payments are booked to. Invoicing reads them to match a vendor bill and to
+  // book it. A tenant that has never saved settings gets the defaults (both
+  // tolerances "0.00", no account). Answered from live data, locks nothing and
+  // changes nothing.
+  rpc GetPurchasingSettings(GetPurchasingSettingsRequest) returns (GetPurchasingSettingsResponse);
+}
+
+// Asks for the purchasing settings of one tenant.
+message GetPurchasingSettingsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+}
+
+// The settings of the tenant.
+message GetPurchasingSettingsResponse {
+  // Always set; the defaults when the tenant has saved none.
+  PurchasingSettingsRef settings = 1;
+}
+
+// The purchasing settings a caller needs.
+message PurchasingSettingsRef {
+  // Allowed billed-over-received quantity, in percent, a decimal string with
+  // two decimals, for example "2.00" for two percent. "0.00" allows none.
+  string quantity_tolerance_percent = 1;
+  // Allowed billed-over-ordered unit price, in percent, a decimal string with
+  // two decimals, for example "1.00" for one percent. "0.00" allows none.
+  string price_tolerance_percent = 2;
+  // Plain UUID of the account (owned by accounting) that is cleared when a
+  // received line is billed (goods received not invoiced). Absent when not set.
+  optional string grni_account_id = 3;
+  // Plain UUID of the account (owned by accounting) that takes the difference
+  // between what was received and what the bill charges. Absent when not set.
+  optional string variance_account_id = 4;
+  // Plain UUID of the asset account (owned by accounting) that holds down
+  // payments to vendors until they are applied to bills. Absent when not set.
+  optional string vendor_advance_account_id = 5;
+}

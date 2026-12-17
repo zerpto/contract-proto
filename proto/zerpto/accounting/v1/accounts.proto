@@ -14,8 +14,63 @@ package zerpto.accounting.v1;
 // Lookups in a tenant's chart of accounts.
 service Accounts {
   // The accounts of a tenant among the ids asked for, so a document's lines can
-  // be checked in one call. Answered from live data and changes nothing.
+  // be checked in one call, or an id can be shown with its code and name. Answered from live data and changes nothing.
   rpc BatchGetAccounts(BatchGetAccountsRequest) returns (BatchGetAccountsResponse);
+
+  // The accounts that play a fixed role in a tenant's books, such as Accounts
+  // Receivable, so a service that books a document does not need to know the
+  // chart's codes. Accounting decides which account fills each role. Answered
+  // from live data and changes nothing.
+  rpc GetControlAccounts(GetControlAccountsRequest) returns (GetControlAccountsResponse);
+}
+
+// Asks which accounts fill some roles.
+message GetControlAccountsRequest {
+  // Plain UUID of the tenant.
+  string tenant_id = 1;
+  // The roles asked about, without duplicates and never
+  // CONTROL_ACCOUNT_ROLE_UNSPECIFIED. An empty list or a bad role is a caller
+  // bug, answered with INVALID_ARGUMENT.
+  repeated ControlAccountRole roles = 2;
+}
+
+// The accounts that fill the roles.
+message GetControlAccountsResponse {
+  // Exactly one entry per role asked for, in no particular order.
+  repeated ControlAccount control_accounts = 1;
+}
+
+// The account that fills one role.
+message ControlAccount {
+  // The role.
+  ControlAccountRole role = 1;
+  // Plain UUID of the account that fills it. Absent when the tenant's chart has
+  // no account for the role; a caller then refuses the document (for example
+  // "receivable account missing").
+  optional string account_id = 2;
+  // True when journal lines can be booked to the account: it is active and not
+  // a grouping account. Always false when `account_id` is absent.
+  bool accepts_postings = 3;
+}
+
+// A fixed role an account plays in a tenant's books. Today accounting fills
+// each role with an account of the standard chart, by its code (written on each
+// value); it may become a tenant setting later without a contract change.
+enum ControlAccountRole {
+  // Never sent on purpose. Asking for it is a caller bug.
+  CONTROL_ACCOUNT_ROLE_UNSPECIFIED = 0;
+  // Accounts Receivable (standard code 1-1300): debited when a customer invoice
+  // is posted.
+  CONTROL_ACCOUNT_ROLE_ACCOUNTS_RECEIVABLE = 1;
+  // Accounts Payable (standard code 2-1100): credited when a vendor bill is
+  // posted.
+  CONTROL_ACCOUNT_ROLE_ACCOUNTS_PAYABLE = 2;
+  // Vendor Advances (standard code 1-1800): holds down payments to vendors until
+  // they are applied to bills.
+  CONTROL_ACCOUNT_ROLE_VENDOR_ADVANCES = 3;
+  // Unearned Revenue (standard code 2-1600): holds money received from a
+  // customer that no invoice has taken yet.
+  CONTROL_ACCOUNT_ROLE_UNEARNED_REVENUE = 4;
 }
 
 // Asks about several accounts.
@@ -40,4 +95,10 @@ message Account {
   // True when journal lines can be booked to it: it is active and not a
   // grouping account.
   bool accepts_postings = 2;
+  // The account's code in the tenant's chart, for example "5100". Added in a
+  // later release: older servers leave it empty.
+  string code = 3;
+  // The account's name, for example "Raw materials". Added in a later release:
+  // older servers leave it empty.
+  string name = 4;
 }
